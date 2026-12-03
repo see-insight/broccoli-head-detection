@@ -1,0 +1,48 @@
+#!/bin/bash --login
+# Train the broccoli head model on the HPCC by running train_yolo_tiles_900.ipynb as a SLURM job.
+#
+# One-time setup on a dev node (it has internet; compute nodes may not):
+#   cd ~/Research/broccoli-head-detection
+#   module load Python            # or the Python 3.10+ module `module avail Python` lists
+#   python -m venv .venv
+#   .venv/bin/pip install ultralytics jupyter ipykernel opencv-python-headless matplotlib
+#
+# Submit from the repo folder:
+#   sbatch train_hpcc.sb
+# Watch:
+#   squeue --me
+#   tail -f slurm-<jobid>.out
+
+#SBATCH --job-name=broccoli-yolo
+#SBATCH --time=04:00:00
+#SBATCH --gpus=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
+#SBATCH --output=slurm-%j.out
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-$HOME/Research/broccoli-head-detection}"
+
+module purge
+module load Python                # must match the module used to create .venv
+
+# Settings read by the notebook (remove a line to use the notebook's default)
+export EPOCHS=100
+export BATCH=64                   # a GPU fits far more 320 px crops than the Mac
+export DEVICE=0                   # first GPU SLURM gave the job
+# export ANN_FILE="images/900x900_tiled_annotations/annotations/instances_default.json"
+# export IMAGE_DIR="images/900x900 tiled images"
+
+# Ultralytics settings/fonts go to the home folder, not the repo
+export YOLO_CONFIG_DIR="$HOME/.config/Ultralytics"
+export MPLBACKEND=Agg
+
+nvidia-smi || true
+
+# Runs every cell and saves the outputs (plots, scores) into a copy of the notebook
+.venv/bin/jupyter nbconvert --to notebook --execute \
+    --ExecutePreprocessor.timeout=-1 \
+    --output "train_yolo_tiles_900_run_${SLURM_JOB_ID:-local}.ipynb" \
+    train_yolo_tiles_900.ipynb
+
+echo "weights: runs/tiles_900/train/weights/best.pt"
